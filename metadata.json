@@ -1,0 +1,6 @@
+{
+  "name": "HAF-Lab",
+  "description": "Linux engineering companion for heimdall, adb, and fastboot featuring automated ROM flashing, PIT/GPT partition analysis, boot.img & kernel defconfig patching, and real-time AI diagnostics.",
+  "requestFramePermissions": ["usb"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
