@@ -155,23 +155,37 @@ export interface FastbootResponse {
   infoLines: string[];
 }
 
-export async function sendFastbootCommand(
-  handle: WebUsbDeviceHandle,
-  command: string
-): Promise<FastbootResponse> {
-  if (handle.mode !== 'fastboot' || handle.endpointOut === -1 || handle.endpointIn === -1) {
-    throw new Error('Device handle is not claimed in Fastboot bulk transfer mode.');
-  }
+const USB_TRANSFER_TIMEOUT_MS = 5000;
 
-  const encoder = new TextEncoder();
+function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`${label} timed out after ${ms}ms — device not responding.`)),
+      ms
+    );
+    p.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+async function readFastbootReply(handle: WebUsbDeviceHandle): Promise<FastbootResponse> {
   const decoder = new TextDecoder();
-  const cmdBytes = encoder.encode(command);
-  await handle.device.transferOut(handle.endpointOut, cmdBytes);
-
   const infoLines: string[] = [];
 
   while (true) {
-    const res = await handle.device.transferIn(handle.endpointIn, 256);
+    const res = await withTimeout(
+      handle.device.transferIn(handle.endpointIn, 256),
+      USB_TRANSFER_TIMEOUT_MS,
+      'Fastboot USB IN transfer'
+    );
     if (!res.data) {
       throw new Error('Fastboot USB IN transfer returned empty payload.');
     }
@@ -194,6 +208,23 @@ export async function sendFastbootCommand(
   }
 }
 
+export async function sendFastbootCommand(
+  handle: WebUsbDeviceHandle,
+  command: string
+): Promise<FastbootResponse> {
+  if (handle.mode !== 'fastboot' || handle.endpointOut === -1 || handle.endpointIn === -1) {
+    throw new Error('Device handle is not claimed in Fastboot bulk transfer mode.');
+  }
+
+  const encoder = new TextEncoder();
+  await withTimeout(
+    handle.device.transferOut(handle.endpointOut, encoder.encode(command)),
+    USB_TRANSFER_TIMEOUT_MS,
+    'Fastboot USB OUT transfer'
+  );
+  return readFastbootReply(handle);
+}
+
 export async function fastbootFlashBuffer(
   handle: WebUsbDeviceHandle,
   partition: string,
@@ -210,12 +241,16 @@ export async function fastbootFlashBuffer(
   let offset = 0;
   while (offset < buffer.byteLength) {
     const slice = buffer.slice(offset, Math.min(offset + chunkSize, buffer.byteLength));
-    await handle.device.transferOut(handle.endpointOut, slice);
+    await withTimeout(
+      handle.device.transferOut(handle.endpointOut, slice),
+      USB_TRANSFER_TIMEOUT_MS * 12,
+      'Fastboot payload transfer'
+    );
     offset += slice.byteLength;
     onProgress?.(Math.round((offset / buffer.byteLength) * 85));
   }
 
-  const downloadAck = await sendFastbootCommand(handle, '');
+  const downloadAck = await readFastbootReply(handle);
   if (downloadAck.status !== 'OKAY') {
     throw new Error(`Fastboot payload transfer rejected: ${downloadAck.payload}`);
   }

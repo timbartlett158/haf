@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MotionConfig, motion, AnimatePresence } from 'motion/react';
 import {
   Sun,
@@ -69,6 +69,8 @@ export default function WorkstationShell() {
   const [diagnostics, setDiagnostics] = useState<DiagnosticResult[]>([]);
   const [diagnosing, setDiagnosing] = useState(false);
   const [diagError, setDiagError] = useState('');
+
+  const profileIndexRef = useRef(0);
 
   // Load initial bench boot header binary on mount
   useEffect(() => {
@@ -163,12 +165,15 @@ export default function WorkstationShell() {
     const profile = BENCH_PROFILES[idx];
     if (!profile) return;
     setProfileIndex(idx);
+    profileIndexRef.current = idx;
     setDevice({ ...profile.device, transport: 'bench' });
     setPartitions(profile.partitions);
     setQueue(profile.sampleQueue);
     setLogs(profile.sampleLogs);
     const hdr = await loadBenchBootHeader(profile);
-    setBootHeader(hdr);
+    if (profileIndexRef.current === idx) {
+      setBootHeader(hdr);
+    }
   };
 
   const handleSelectTransport = (mode: TransportMode) => {
@@ -254,7 +259,21 @@ export default function WorkstationShell() {
     }
 
     if (device.transport === 'webusb' && webUsbHandle && bin === 'fastboot') {
-      const fbCmd = args.join(':');
+      const SINGLE_VALUE_VERBS = new Set(['getvar', 'erase', 'boot', 'download', 'fetch', 'set_active']);
+      let fbCmd: string | null = null;
+      if (args.length === 1) {
+        fbCmd = args[0];
+      } else if (args.length === 2 && SINGLE_VALUE_VERBS.has(args[0])) {
+        fbCmd = `${args[0]}:${args[1]}`;
+      }
+      if (!fbCmd) {
+        emitLog(
+          'fastboot',
+          'WARN',
+          `WebUSB fastboot supports simple commands ("fastboot reboot", "fastboot getvar <var>"). Use the Linux Bridge transport or the Flasher queue for multi-argument and payload operations: ${cmd}`
+        );
+        return;
+      }
       try {
         const res = await sendFastbootCommand(webUsbHandle, fbCmd);
         emitLog('fastboot', res.status === 'FAIL' ? 'ERR' : 'INFO', `${res.status} ${res.payload}`);

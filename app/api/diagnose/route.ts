@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Type } from '@google/genai';
-import { getGeminiClient } from '@/lib/gemini';
+import { GEMINI_MODEL, getGeminiClient } from '@/lib/gemini';
 
 export async function POST(req: NextRequest) {
   try {
@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
       .join('\n\n');
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: GEMINI_MODEL,
       contents: prompt,
       config: {
         systemInstruction:
