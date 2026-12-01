@@ -40,6 +40,8 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 const PORT = 27183;
 const HOST = '127.0.0.1';
+const MAX_BODY_BYTES = 1024 * 1024;
+const EXEC_TIMEOUT_MS = 5 * 60 * 1000;
 
 const ALLOWED_BINARIES = new Set(['adb', 'fastboot', 'heimdall', 'dmesg', 'lsusb', 'sgdisk', 'mkbootimg']);
 
@@ -120,10 +122,19 @@ const server = http.createServer(async (req, res) => {
 
   if (req.url === '/exec' && req.method === 'POST') {
     let body = '';
+    let bodyBytes = 0;
     req.on('data', (chunk) => {
-      body += chunk;
+      bodyBytes += chunk.length;
+      if (bodyBytes <= MAX_BODY_BYTES) {
+        body += chunk;
+      }
     });
     req.on('end', () => {
+      if (bodyBytes > MAX_BODY_BYTES) {
+        res.writeHead(413, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Request body exceeds ' + MAX_BODY_BYTES + ' byte limit.' }));
+        return;
+      }
       try {
         const { bin, args } = JSON.parse(body || '{}');
         if (!ALLOWED_BINARIES.has(bin) || !Array.isArray(args)) {
@@ -135,16 +146,36 @@ const server = http.createServer(async (req, res) => {
         const child = spawn(bin, args.map(String), { stdio: ['ignore', 'pipe', 'pipe'] });
         let stdout = '';
         let stderr = '';
+        let timedOut = false;
+
+        const killTimer = setTimeout(() => {
+          timedOut = true;
+          child.kill('SIGKILL');
+        }, EXEC_TIMEOUT_MS);
 
         child.stdout.on('data', (d) => (stdout += d.toString()));
         child.stderr.on('data', (d) => (stderr += d.toString()));
 
         child.on('error', (err) => {
-          res.writeHead(500, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: err.message, stdout, stderr }));
+          clearTimeout(killTimer);
+          if (!res.headersSent) {
+            res.writeHead(500, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: err.message, stdout, stderr }));
+          }
         });
 
         child.on('close', (code) => {
+          clearTimeout(killTimer);
+          if (res.headersSent) return;
+          if (timedOut) {
+            res.writeHead(504, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({
+              error: 'Command exceeded ' + (EXEC_TIMEOUT_MS / 1000) + 's timeout and was killed.',
+              stdout,
+              stderr,
+            }));
+            return;
+          }
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ exitCode: code, stdout, stderr }));
         });

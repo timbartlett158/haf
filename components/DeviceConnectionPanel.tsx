@@ -14,6 +14,7 @@ import {
   requestAndroidWebUsbDevice,
   sendFastbootCommand,
   USBDevice,
+  USBDeviceFilter,
   WebUsbDeviceHandle,
 } from '@/lib/webusb';
 import { DeviceState, TransportMode } from '@/lib/types';
@@ -21,7 +22,7 @@ import { BridgeHealth } from './ConnectModal';
 
 interface NavigatorWithUsb extends Navigator {
   usb?: {
-    requestDevice(options: { filters: any[] }): Promise<USBDevice>;
+    requestDevice(options: { filters: USBDeviceFilter[] }): Promise<USBDevice>;
     getDevices?(): Promise<USBDevice[]>;
   };
 }

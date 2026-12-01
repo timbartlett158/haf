@@ -254,7 +254,21 @@ export default function WorkstationShell() {
     }
 
     if (device.transport === 'webusb' && webUsbHandle && bin === 'fastboot') {
-      const fbCmd = args.join(':');
+      const SINGLE_VALUE_VERBS = new Set(['getvar', 'erase', 'boot', 'download', 'fetch', 'set_active']);
+      let fbCmd: string | null = null;
+      if (args.length === 1) {
+        fbCmd = args[0];
+      } else if (args.length === 2 && SINGLE_VALUE_VERBS.has(args[0])) {
+        fbCmd = `${args[0]}:${args[1]}`;
+      }
+      if (!fbCmd) {
+        emitLog(
+          'fastboot',
+          'WARN',
+          `WebUSB fastboot supports simple commands ("fastboot reboot", "fastboot getvar <var>"). Use the Linux Bridge transport or the Flasher queue for multi-argument and payload operations: ${cmd}`
+        );
+        return;
+      }
       try {
         const res = await sendFastbootCommand(webUsbHandle, fbCmd);
         emitLog('fastboot', res.status === 'FAIL' ? 'ERR' : 'INFO', `${res.status} ${res.payload}`);
