@@ -258,6 +258,7 @@ export default function FlasherWorkspace({
       onEmitLog(item.tool, 'INFO', `$ ${cmd}`);
 
       try {
+        let wasDryRun = false;
         if (device.transport === 'webusb' && webUsbHandle && item.fileObject) {
           const buf = await item.fileObject.arrayBuffer();
           const targetPartition =
@@ -283,6 +284,7 @@ export default function FlasherWorkspace({
           }
           if (data.stdout) onEmitLog(item.tool, 'INFO', data.stdout.trim());
         } else {
+          wasDryRun = true;
           await new Promise((r) => setTimeout(r, 320));
           onChangeQueue((prev) =>
             prev.map((q) => (q.id === item.id ? { ...q, progress: 65 } : q))
@@ -296,7 +298,9 @@ export default function FlasherWorkspace({
         onEmitLog(
           item.tool,
           'INFO',
-          `OKAY [0.42s] — Flashed ${item.filename} to ${item.partition}`
+          wasDryRun
+            ? `DRY-RUN OKAY — Simulated flash of ${item.filename} to ${item.partition} (no live transfer performed)`
+            : `OKAY [0.42s] — Flashed ${item.filename} to ${item.partition}`
         );
       } catch (err) {
         const errLine = err instanceof Error ? err.message : 'Flash transfer failed.';
@@ -324,10 +328,11 @@ export default function FlasherWorkspace({
   };
 
   const handleResetStatuses = () => {
+    const resetCount = queue.filter((q) => EXECUTABLE_STATUSES.includes(q.status)).length;
     onEmitLog(
       'bridge',
       'INFO',
-      `Flash queue statuses reset to VERIFIED (${queue.length} payload(s), ${device.transport.toUpperCase()} transport)`
+      `Reset ${resetCount} of ${queue.length} queued payload(s) to VERIFIED (${device.transport.toUpperCase()} transport)`
     );
     onChangeQueue((prev) =>
       prev.map((q) =>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MotionConfig, motion, AnimatePresence } from 'motion/react';
 import {
   Sun,
@@ -69,6 +69,8 @@ export default function WorkstationShell() {
   const [diagnostics, setDiagnostics] = useState<DiagnosticResult[]>([]);
   const [diagnosing, setDiagnosing] = useState(false);
   const [diagError, setDiagError] = useState('');
+
+  const profileIndexRef = useRef(0);
 
   // Load initial bench boot header binary on mount
   useEffect(() => {
@@ -163,12 +165,15 @@ export default function WorkstationShell() {
     const profile = BENCH_PROFILES[idx];
     if (!profile) return;
     setProfileIndex(idx);
+    profileIndexRef.current = idx;
     setDevice({ ...profile.device, transport: 'bench' });
     setPartitions(profile.partitions);
     setQueue(profile.sampleQueue);
     setLogs(profile.sampleLogs);
     const hdr = await loadBenchBootHeader(profile);
-    setBootHeader(hdr);
+    if (profileIndexRef.current === idx) {
+      setBootHeader(hdr);
+    }
   };
 
   const handleSelectTransport = (mode: TransportMode) => {
